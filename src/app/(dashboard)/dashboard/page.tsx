@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
-import { getDaysInMonth, isSunday, toISODate, monthName, formatINR } from "@/lib/utils";
+import { getDaysInMonth, isSunday, toISODate, monthName } from "@/lib/utils";
 import { DashboardClient } from "./dashboard-client";
 
 export const dynamic = "force-dynamic";
@@ -12,30 +12,39 @@ function getGreeting() {
   return "Good evening";
 }
 
+function isValidISODate(value?: string): value is string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split("-").map(Number);
+  if (y < 2000 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+function dateFromMonthParam(value?: string) {
+  if (!value || !/^\d{4}-\d{2}$/.test(value)) return null;
+  const candidate = `${value}-01`;
+  return isValidISODate(candidate) ? candidate : null;
+}
+
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ month?: string }>;
+  searchParams: Promise<{ date?: string; month?: string }>;
 }) {
   const session = await getSession();
   const params = await searchParams;
   const now = new Date();
-  const monthParam = params.month;
-  let year = now.getFullYear();
-  let month = now.getMonth() + 1;
-  if (monthParam && /^\d{4}-\d{2}$/.test(monthParam)) {
-    const [y, m] = monthParam.split("-").map(Number);
-    if (m >= 1 && m <= 12 && y >= 2000 && y <= 2100) {
-      year = y;
-      month = m;
-    }
-  }
+  const todayISO = toISODate(now);
 
-  const today = new Date();
-  const todayISO = toISODate(today);
-  const isTodayInSelectedMonth = today.getFullYear() === year && today.getMonth() + 1 === month;
-  const todayDay = today.getDate();
-  const todayIsSunday = today.getDay() === 0;
+  // Prefer the date picker value. Keep month links working by selecting the 1st.
+  const selectedDateISO = isValidISODate(params.date)
+    ? params.date
+    : dateFromMonthParam(params.month) || todayISO;
+
+  const [year, month, selectedDay] = selectedDateISO.split("-").map(Number);
+  const selectedDateObj = new Date(`${selectedDateISO}T00:00:00.000Z`);
+  const isSelectedDateToday = selectedDateISO === todayISO;
+  const selectedDateIsSunday = selectedDateObj.getUTCDay() === 0;
 
   const daysInMonth = getDaysInMonth(year, month);
   const monthStart = new Date(Date.UTC(year, month - 1, 1));
@@ -44,13 +53,10 @@ export default async function DashboardPage({
   const employees = await prisma.employee.findMany({
     where: { status: "ACTIVE" },
     orderBy: { name: "asc" },
-    select: { id: true, code: true, name: true, designation: true, department: true, monthlySalary: true },
+    select: { id: true, code: true, name: true, designation: true, department: true },
   });
 
-  const [todayRecords, monthAttendance, slips] = await Promise.all([
-    isTodayInSelectedMonth
-      ? prisma.attendance.findMany({ where: { date: new Date(todayISO) } })
-      : Promise.resolve([]),
+  const [monthAttendance, slips, recentSlips] = await Promise.all([
     prisma.attendance.findMany({
       where: { date: { gte: monthStart, lte: monthEnd } },
       select: { employeeId: true, date: true, status: true },
@@ -59,18 +65,28 @@ export default async function DashboardPage({
       where: { month, year },
       select: { id: true, employeeId: true },
     }),
+    prisma.salarySlip.findMany({
+      where: { month, year },
+      include: { employee: { select: { name: true, code: true } } },
+      orderBy: { generatedAt: "desc" },
+      take: 8,
+    }),
   ]);
 
-  const todayMap = new Map(todayRecords.map((a) => [a.employeeId, a.status]));
+  const attendanceByEmp = new Map<string, Map<string, string>>();
+  for (const a of monthAttendance) {
+    const key = toISODate(new Date(a.date));
+    if (!attendanceByEmp.has(a.employeeId)) attendanceByEmp.set(a.employeeId, new Map());
+    attendanceByEmp.get(a.employeeId)!.set(key, a.status);
+  }
 
   const roster = employees.map((e) => {
+    const recordStatus = attendanceByEmp.get(e.id)?.get(selectedDateISO);
     let status: "PRESENT" | "ABSENT" | "OFF" | "UNMARKED" = "UNMARKED";
-    if (isTodayInSelectedMonth) {
-      if (todayIsSunday) status = "OFF";
-      else status = (todayMap.get(e.id) as any) || "UNMARKED";
-    } else {
-      status = "UNMARKED";
-    }
+    if (selectedDateIsSunday) status = "OFF";
+    else if (recordStatus === "PRESENT" || recordStatus === "ABSENT" || recordStatus === "OFF") status = recordStatus;
+    else if (recordStatus === "HOLIDAY") status = "OFF";
+
     return {
       id: e.id,
       code: e.code,
@@ -81,53 +97,57 @@ export default async function DashboardPage({
     };
   });
 
-  const presentToday = roster.filter((r) => r.status === "PRESENT").length;
-  const absentToday = roster.filter((r) => r.status === "ABSENT").length;
-  const notMarkedToday = isTodayInSelectedMonth && !todayIsSunday
+  const presentSelected = roster.filter((r) => r.status === "PRESENT").length;
+  const absentSelected = roster.filter((r) => r.status === "ABSENT").length;
+  const notMarkedSelected = !selectedDateIsSunday
     ? roster.filter((r) => r.status === "UNMARKED").length
     : 0;
 
   const slipsGenerated = slips.length;
   const slipsTotal = employees.length;
 
-  // Monthly unmarked count (excluding Sundays)
+  // Unmarked working days in the selected month, up to the selected date.
   let unmarkedMonthTotal = 0;
-  const attendanceByEmp = new Map<string, Map<string, string>>();
-  for (const a of monthAttendance) {
-    const key = toISODate(new Date(a.date));
-    if (!attendanceByEmp.has(a.employeeId)) attendanceByEmp.set(a.employeeId, new Map());
-    attendanceByEmp.get(a.employeeId)!.set(key, a.status);
-  }
-  const pastOrTodayLimit = isTodayInSelectedMonth ? todayDay : (year < today.getFullYear() || (year === today.getFullYear() && month < today.getMonth() + 1) ? daysInMonth : 0);
+  const selectedMonthIsPastOrCurrent =
+    year < now.getFullYear() ||
+    (year === now.getFullYear() && month <= now.getMonth() + 1);
+  const limitDay = selectedMonthIsPastOrCurrent ? Math.min(selectedDay, daysInMonth) : 0;
   for (const e of employees) {
     const empMap = attendanceByEmp.get(e.id) || new Map();
-    for (let d = 1; d <= pastOrTodayLimit; d++) {
+    for (let d = 1; d <= limitDay; d++) {
       if (isSunday(year, month, d)) continue;
       const iso = `${year}-${String(month).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
       if (!empMap.has(iso)) unmarkedMonthTotal++;
     }
   }
 
-  const recentSlips = await prisma.salarySlip.findMany({
-    where: { month, year },
-    include: { employee: { select: { name: true, code: true } } },
-    orderBy: { generatedAt: "desc" },
-    take: 8,
-  });
-
   return (
     <DashboardClient
       greeting={getGreeting()}
       adminName={session?.name?.split(" ")[0] || "Admin"}
       todayISO={todayISO}
-      todayLabel={today.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
-      isTodayInSelectedMonth={isTodayInSelectedMonth}
-      todayIsSunday={todayIsSunday}
+      selectedDateISO={selectedDateISO}
+      selectedDateLabel={selectedDateObj.toLocaleDateString("en-IN", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC",
+      })}
+      isSelectedDateToday={isSelectedDateToday}
+      selectedDateIsSunday={selectedDateIsSunday}
       year={year}
       month={month}
       monthLabel={`${monthName(month)} ${year}`}
       roster={roster}
-      stats={{ presentToday, absentToday, notMarkedToday, slipsGenerated, slipsTotal, unmarkedMonthTotal }}
+      stats={{
+        presentSelected,
+        absentSelected,
+        notMarkedSelected,
+        slipsGenerated,
+        slipsTotal,
+        unmarkedMonthTotal,
+      }}
       recentSlips={recentSlips.map((s) => ({
         id: s.id,
         employeeName: s.employee.name,

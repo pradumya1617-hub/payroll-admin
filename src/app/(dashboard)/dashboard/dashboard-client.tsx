@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -15,8 +15,6 @@ import {
   Download,
   Clock,
   ArrowRight,
-  ChevronLeft,
-  ChevronRight,
   Sun,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -45,17 +43,18 @@ export function DashboardClient(props: {
   greeting: string;
   adminName: string;
   todayISO: string;
-  todayLabel: string;
-  isTodayInSelectedMonth: boolean;
-  todayIsSunday: boolean;
+  selectedDateISO: string;
+  selectedDateLabel: string;
+  isSelectedDateToday: boolean;
+  selectedDateIsSunday: boolean;
   year: number;
   month: number;
   monthLabel: string;
   roster: RosterItem[];
   stats: {
-    presentToday: number;
-    absentToday: number;
-    notMarkedToday: number;
+    presentSelected: number;
+    absentSelected: number;
+    notMarkedSelected: number;
     slipsGenerated: number;
     slipsTotal: number;
     unmarkedMonthTotal: number;
@@ -68,6 +67,17 @@ export function DashboardClient(props: {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
+  // Reset local optimistic data whenever the selected date (or server data) changes.
+  useEffect(() => {
+    setRoster(props.roster);
+    setPendingId(null);
+  }, [props.roster, props.selectedDateISO]);
+
+  const monthQuery = `${props.year}-${String(props.month).padStart(2, "0")}`;
+  const attendanceHref = `/attendance?month=${monthQuery}`;
+  const exportHref = `/api/attendance/export?month=${monthQuery}`;
+  const dateSubject = props.isSelectedDateToday ? "today" : props.selectedDateLabel;
+
   const markedCount = useMemo(
     () => roster.filter((r) => r.status === "PRESENT" || r.status === "ABSENT").length,
     [roster]
@@ -77,16 +87,13 @@ export function DashboardClient(props: {
   const absentCount = useMemo(() => roster.filter((r) => r.status === "ABSENT").length, [roster]);
   const notMarkedCount = useMemo(() => roster.filter((r) => r.status === "UNMARKED").length, [roster]);
 
-  function changeMonth(delta: number) {
-    let m = props.month + delta;
-    let y = props.year;
-    if (m < 1) { m = 12; y--; }
-    if (m > 12) { m = 1; y++; }
-    router.push(`/dashboard?month=${y}-${String(m).padStart(2, "0")}`);
+  function changeDate(value: string) {
+    if (!value) return;
+    router.push(`/dashboard?date=${value}`);
   }
 
   async function mark(employeeId: string, status: "PRESENT" | "ABSENT") {
-    if (!props.isTodayInSelectedMonth || props.todayIsSunday) return;
+    if (props.selectedDateIsSunday) return;
     const prev = roster.find((r) => r.id === employeeId)?.status || "UNMARKED";
     if (prev === status) return;
     setPendingId(employeeId);
@@ -95,11 +102,11 @@ export function DashboardClient(props: {
       const res = await fetch("/api/attendance", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ employeeId, date: props.todayISO, status }),
+        body: JSON.stringify({ employeeId, date: props.selectedDateISO, status }),
       });
       if (!res.ok) throw new Error("Failed");
       const emp = roster.find((r) => r.id === employeeId);
-      toast.success(`${emp?.name || "Employee"} marked ${status === "PRESENT" ? "present" : "absent"}`, {
+      toast.success(`${emp?.name || "Employee"} marked ${status === "PRESENT" ? "present" : "absent"} for ${dateSubject}`, {
         action: prev !== "OFF" ? {
           label: "Undo",
           onClick: () => undoMark(employeeId, prev),
@@ -116,12 +123,11 @@ export function DashboardClient(props: {
 
   async function undoMark(employeeId: string, prev: RosterItem["status"]) {
     if (prev === "UNMARKED") {
-      // delete record by setting to UNMARKED via a special call
       setRoster((rs) => rs.map((r) => (r.id === employeeId ? { ...r, status: "UNMARKED" } : r)));
       await fetch("/api/attendance", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ employeeId, date: props.todayISO, status: "UNMARKED" }),
+        body: JSON.stringify({ employeeId, date: props.selectedDateISO, status: "UNMARKED" }),
       });
       router.refresh();
       return;
@@ -136,26 +142,36 @@ export function DashboardClient(props: {
       {/* Hero */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-sm font-medium text-indigo-600 mb-1">{props.todayLabel}</p>
+          <p className="text-sm font-medium text-indigo-600 mb-1">{props.selectedDateLabel}</p>
           <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900">
             {props.greeting}, {props.adminName} <span className="inline-block">👋</span>
           </h1>
           <p className="text-slate-500 mt-1 text-sm">
-            Here&apos;s what&apos;s happening with your team today.
+            Here&apos;s what&apos;s happening with your team {dateSubject}.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white shadow-sm">
-            <button onClick={() => changeMonth(-1)} className="h-9 w-9 inline-flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-50 rounded-l-xl" aria-label="Previous month">
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <div className="px-3 text-sm font-medium text-slate-700 min-w-[140px] text-center border-x border-slate-200 h-9 inline-flex items-center justify-center">
-              <CalendarDays className="h-4 w-4 mr-2 text-slate-400" />
-              {props.monthLabel}
-            </div>
-            <button onClick={() => changeMonth(1)} className="h-9 w-9 inline-flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-50 rounded-r-xl" aria-label="Next month">
-              <ChevronRight className="h-4 w-4" />
-            </button>
+        <div className="flex flex-col gap-2 sm:items-end">
+          <label htmlFor="dashboard-date" className="text-xs font-medium text-slate-500">
+            Select date
+          </label>
+          <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm">
+            <CalendarDays className="h-4 w-4 text-indigo-500" />
+            <input
+              id="dashboard-date"
+              type="date"
+              value={props.selectedDateISO}
+              onChange={(e) => changeDate(e.target.value)}
+              className="bg-transparent text-sm font-medium text-slate-700 outline-none"
+            />
+            {!props.isSelectedDateToday && (
+              <button
+                type="button"
+                onClick={() => router.push("/dashboard")}
+                className="ml-1 rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
+              >
+                Today
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -163,14 +179,14 @@ export function DashboardClient(props: {
       {/* Actions */}
       <div className="flex flex-wrap gap-3">
         <Link
-          href="/attendance"
+          href={attendanceHref}
           className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 text-white px-4 py-2.5 text-sm font-medium hover:bg-indigo-700 transition shadow-sm shadow-indigo-200"
         >
           <CalendarDays className="h-4 w-4" />
-          Mark Today&apos;s Attendance
+          Mark Attendance for {props.isSelectedDateToday ? "Today" : "Selected Date"}
         </Link>
         <a
-          href={`/api/attendance/export?month=${props.year}-${String(props.month).padStart(2, "0")}`}
+          href={exportHref}
           className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition shadow-sm"
         >
           <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
@@ -181,34 +197,34 @@ export function DashboardClient(props: {
       {/* KPI cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <KpiCard
-          label="Present today"
+          label={props.isSelectedDateToday ? "Present today" : "Present on selected date"}
           value={`${presentCount}`}
-          sub={props.isTodayInSelectedMonth && !props.todayIsSunday ? `of ${totalMarkable} employees` : props.todayIsSunday ? "Sunday — week off" : "Not today"}
+          sub={props.selectedDateIsSunday ? "Sunday — week off" : `of ${totalMarkable} employees`}
           icon={<CheckCircle2 className="h-5 w-5" />}
           iconClass="bg-emerald-50 text-emerald-600"
-          href="/attendance"
+          href={attendanceHref}
         />
         <KpiCard
-          label="Absent today"
+          label={props.isSelectedDateToday ? "Absent today" : "Absent on selected date"}
           value={`${absentCount}`}
-          sub={props.isTodayInSelectedMonth && !props.todayIsSunday ? "Marked absent" : "—"}
+          sub={props.selectedDateIsSunday ? "—" : "Marked absent"}
           icon={<XCircle className="h-5 w-5" />}
           iconClass="bg-rose-50 text-rose-600"
-          href="/attendance"
+          href={attendanceHref}
         />
         <KpiCard
           label="Not marked"
           value={`${notMarkedCount}`}
-          sub={props.isTodayInSelectedMonth && !props.todayIsSunday ? "Need attention" : "All clear"}
+          sub={props.selectedDateIsSunday ? "All clear" : "Need attention"}
           icon={<AlertCircle className="h-5 w-5" />}
           iconClass="bg-amber-50 text-amber-600"
-          href="/attendance"
-          highlight={notMarkedCount > 0 && props.isTodayInSelectedMonth && !props.todayIsSunday}
+          href={attendanceHref}
+          highlight={notMarkedCount > 0 && !props.selectedDateIsSunday}
         />
         <KpiCard
           label="Slips this month"
           value={`${props.stats.slipsGenerated} / ${props.stats.slipsTotal}`}
-          sub={`${props.monthLabel}`}
+          sub={props.monthLabel}
           icon={<ReceiptIndianRupee className="h-5 w-5" />}
           iconClass="bg-indigo-50 text-indigo-600"
           href="/salary/history"
@@ -221,16 +237,16 @@ export function DashboardClient(props: {
         <div className="xl:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between gap-4">
             <div>
-              <h2 className="text-base font-semibold text-slate-900">Today&apos;s roster</h2>
+              <h2 className="text-base font-semibold text-slate-900">
+                {props.isSelectedDateToday ? "Today's roster" : `Roster for ${props.selectedDateLabel}`}
+              </h2>
               <p className="text-sm text-slate-500 mt-0.5">
-                {props.isTodayInSelectedMonth
-                  ? props.todayIsSunday
-                    ? "Sunday — weekly off for everyone."
-                    : `${markedCount} of ${totalMarkable} marked for today`
-                  : `Viewing ${props.monthLabel}. Switch to the current month to mark today.`}
+                {props.selectedDateIsSunday
+                  ? "Sunday — weekly off for everyone."
+                  : `${markedCount} of ${totalMarkable} marked for ${dateSubject}`}
               </p>
             </div>
-            {props.isTodayInSelectedMonth && !props.todayIsSunday && (
+            {!props.selectedDateIsSunday && (
               <div className="hidden sm:flex items-center gap-3 min-w-[180px]">
                 <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
                   <div className="h-full bg-indigo-600 rounded-full transition-all" style={{ width: `${progressPct}%` }} />
@@ -240,16 +256,16 @@ export function DashboardClient(props: {
             )}
           </div>
 
-          {props.todayIsSunday && props.isTodayInSelectedMonth ? (
+          {props.selectedDateIsSunday ? (
             <div className="p-10 flex flex-col items-center justify-center text-center">
               <div className="h-14 w-14 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mb-4">
                 <Sun className="h-7 w-7" />
               </div>
               <h3 className="text-base font-semibold text-slate-900">It&apos;s Sunday — week off</h3>
               <p className="text-sm text-slate-500 mt-1 max-w-sm">
-                Attendance marking is closed for today. Use the Attendance page to review or update this month&apos;s records.
+                Attendance marking is closed for this date. Use the Attendance page to review or update records.
               </p>
-              <Link href="/attendance" className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-indigo-600 hover:text-indigo-700">
+              <Link href={attendanceHref} className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-indigo-600 hover:text-indigo-700">
                 Go to Attendance <ArrowRight className="h-4 w-4" />
               </Link>
             </div>
@@ -280,37 +296,35 @@ export function DashboardClient(props: {
                       <p className="text-xs text-slate-500 truncate">{emp.designation || emp.department || "—"}</p>
                     </div>
                     <StatusChip status={emp.status} />
-                    {props.isTodayInSelectedMonth && !props.todayIsSunday && (
-                      <div className="flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden flex-shrink-0">
-                        <button
-                          onClick={() => mark(emp.id, "PRESENT")}
-                          disabled={pendingId === emp.id}
-                          className={cn(
-                            "px-3 py-1.5 text-xs font-semibold transition-colors",
-                            emp.status === "PRESENT"
-                              ? "bg-emerald-600 text-white"
-                              : "text-slate-500 hover:bg-emerald-50 hover:text-emerald-700"
-                          )}
-                          title="Mark present"
-                        >
-                          P
-                        </button>
-                        <div className="w-px h-6 bg-slate-200" />
-                        <button
-                          onClick={() => mark(emp.id, "ABSENT")}
-                          disabled={pendingId === emp.id}
-                          className={cn(
-                            "px-3 py-1.5 text-xs font-semibold transition-colors",
-                            emp.status === "ABSENT"
-                              ? "bg-rose-600 text-white"
-                              : "text-slate-500 hover:bg-rose-50 hover:text-rose-700"
-                          )}
-                          title="Mark absent"
-                        >
-                          A
-                        </button>
-                      </div>
-                    )}
+                    <div className="flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden flex-shrink-0">
+                      <button
+                        onClick={() => mark(emp.id, "PRESENT")}
+                        disabled={pendingId === emp.id}
+                        className={cn(
+                          "px-3 py-1.5 text-xs font-semibold transition-colors",
+                          emp.status === "PRESENT"
+                            ? "bg-emerald-600 text-white"
+                            : "text-slate-500 hover:bg-emerald-50 hover:text-emerald-700"
+                        )}
+                        title="Mark present"
+                      >
+                        P
+                      </button>
+                      <div className="w-px h-6 bg-slate-200" />
+                      <button
+                        onClick={() => mark(emp.id, "ABSENT")}
+                        disabled={pendingId === emp.id}
+                        className={cn(
+                          "px-3 py-1.5 text-xs font-semibold transition-colors",
+                          emp.status === "ABSENT"
+                            ? "bg-rose-600 text-white"
+                            : "text-slate-500 hover:bg-rose-50 hover:text-rose-700"
+                        )}
+                        title="Mark absent"
+                      >
+                        A
+                      </button>
+                    </div>
                   </div>
                 ))
               )}
@@ -325,16 +339,16 @@ export function DashboardClient(props: {
             <div className="space-y-2">
               <QuickAction href="/employees/new" icon={<Plus className="h-4 w-4" />} label="Add employee" />
               <QuickAction href="/salary" icon={<ReceiptIndianRupee className="h-4 w-4" />} label="Generate salary slip" />
-              <QuickAction href={`/api/attendance/export?month=${props.year}-${String(props.month).padStart(2, "0")}`} icon={<Download className="h-4 w-4" />} label="Export attendance (.xlsx)" external />
-              <QuickAction href="/attendance" icon={<CalendarCheckIcon />} label="Open attendance sheet" />
+              <QuickAction href={exportHref} icon={<Download className="h-4 w-4" />} label="Export attendance (.xlsx)" external />
+              <QuickAction href={attendanceHref} icon={<CalendarCheckIcon />} label="Open attendance sheet" />
             </div>
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
             <h2 className="text-base font-semibold text-slate-900 mb-4">Alerts</h2>
             <div className="space-y-3">
-              {props.isTodayInSelectedMonth && !props.todayIsSunday && notMarkedCount > 0 && (
-                <AlertItem tone="amber" text={`${notMarkedCount} employee${notMarkedCount === 1 ? "" : "s"} not marked today`} />
+              {!props.selectedDateIsSunday && notMarkedCount > 0 && (
+                <AlertItem tone="amber" text={`${notMarkedCount} employee${notMarkedCount === 1 ? "" : "s"} not marked on ${props.isSelectedDateToday ? "today" : "the selected date"}`} />
               )}
               {props.stats.unmarkedMonthTotal > 0 && (
                 <AlertItem tone="amber" text={`${props.stats.unmarkedMonthTotal} unmarked day${props.stats.unmarkedMonthTotal === 1 ? "" : "s"} in ${props.monthLabel}`} />
@@ -392,9 +406,10 @@ export function DashboardClient(props: {
                     <td className="px-6 py-3.5 text-slate-500">{new Date(s.generatedAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</td>
                     <td className="px-6 py-3.5 text-right">
                       <a
-                        href={`/api/salary/pdf?employeeId=${encodeURIComponent(s.employeeName)}&slipId=${s.id}`}
+                        href={`/api/salary/pdf?slipId=${s.id}`}
+                        target="_blank"
+                        rel="noreferrer"
                         className="inline-flex items-center gap-1.5 text-indigo-600 hover:text-indigo-700 font-medium"
-                        onClick={(e) => { e.preventDefault(); window.open(`/api/salary/pdf?slipId=${s.id}`, "_blank"); }}
                       >
                         <Download className="h-4 w-4" /> PDF
                       </a>

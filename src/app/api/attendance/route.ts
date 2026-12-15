@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
-import { getDaysInMonth, isSunday, toISODate } from "@/lib/utils";
+import { getDaysInMonth, toISODate } from "@/lib/utils";
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -42,50 +42,6 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-
-    // Bulk mark
-    if (body.action === "bulk") {
-      const { month: monthStr, status, employeeIds } = body as { month: string; status: "PRESENT" | "ABSENT"; employeeIds?: string[] };
-      if (!monthStr || !/^\d{4}-\d{2}$/.test(monthStr)) {
-        return NextResponse.json({ error: "Invalid month" }, { status: 400 });
-      }
-      if (status !== "PRESENT" && status !== "ABSENT") {
-        return NextResponse.json({ error: "Invalid status" }, { status: 400 });
-      }
-      const [y, m] = monthStr.split("-").map(Number);
-      const dim = getDaysInMonth(y, m);
-      const today = new Date();
-      const todayISO = toISODate(today);
-
-      const employees = await prisma.employee.findMany({
-        where: { status: "ACTIVE", ...(employeeIds?.length ? { id: { in: employeeIds } } : {}) },
-        select: { id: true },
-      });
-
-      const ops = [];
-      for (const emp of employees) {
-        for (let d = 1; d <= dim; d++) {
-          if (isSunday(y, m, d)) continue;
-          const iso = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-          // only mark up to today when current/future month? allow all days in month for admin flexibility except maybe future - but keep simple
-          // We'll allow marking any day in the month (admin may backfill).
-          const date = new Date(iso + "T00:00:00.000Z");
-          ops.push(
-            prisma.attendance.upsert({
-              where: { employeeId_date: { employeeId: emp.id, date } },
-              update: { status },
-              create: { employeeId: emp.id, date, status },
-            })
-          );
-        }
-      }
-      // Execute in chunks to avoid overwhelming the connection
-      const chunkSize = 100;
-      for (let i = 0; i < ops.length; i += chunkSize) {
-        await Promise.all(ops.slice(i, i + chunkSize));
-      }
-      return NextResponse.json({ ok: true, count: ops.length });
-    }
 
     const { employeeId, date, status, note } = body as { employeeId: string; date: string; status: string; note?: string };
     if (!employeeId || !date || !status) {

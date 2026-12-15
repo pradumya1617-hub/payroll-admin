@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, ChevronRight, CalendarDays, FileSpreadsheet, CheckCheck, Loader2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, CalendarDays, FileSpreadsheet } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
@@ -33,12 +33,16 @@ export function AttendanceClient({
   const router = useRouter();
   const [records, setRecords] = useState<Record<string, string>>(initialRecords);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
-  const [bulkLoading, setBulkLoading] = useState(false);
   const [, startTransition] = useTransition();
 
   const days = useMemo(() => Array.from({ length: daysInMonth }, (_, i) => i + 1), [daysInMonth]);
   const today = new Date();
   const todayISO = isoDate(today.getFullYear(), today.getMonth() + 1, today.getDate());
+
+  useEffect(() => {
+    setRecords(initialRecords);
+    setPendingKey(null);
+  }, [initialRecords, year, month]);
 
   function changeMonth(delta: number) {
     let m = month + delta;
@@ -92,37 +96,6 @@ export function AttendanceClient({
     }
   }
 
-  async function markAllPresent() {
-    if (!confirm(`Mark all active employees as Present for all working days in ${monthLabel}? This will overwrite existing marks for working days.`)) return;
-    setBulkLoading(true);
-    try {
-      const res = await fetch("/api/attendance", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "bulk", month: `${year}-${pad(month)}`, status: "PRESENT" }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed");
-      toast.success("All working days marked present.");
-      router.refresh();
-      // optimistically update
-      setRecords((prev) => {
-        const copy = { ...prev };
-        for (const emp of employees) {
-          for (const d of days) {
-            if (isSunday(year, month, d)) continue;
-            copy[`${emp.id}|${isoDate(year, month, d)}`] = "PRESENT";
-          }
-        }
-        return copy;
-      });
-    } catch (e: any) {
-      toast.error(e.message || "Bulk update failed.");
-    } finally {
-      setBulkLoading(false);
-    }
-  }
-
   function totalsFor(empId: string) {
     let present = 0, absent = 0, off = 0, unmarked = 0;
     for (const d of days) {
@@ -155,14 +128,6 @@ export function AttendanceClient({
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
-          <button
-            onClick={markAllPresent}
-            disabled={bulkLoading || employees.length === 0}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 shadow-sm disabled:opacity-60"
-          >
-            {bulkLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCheck className="h-4 w-4 text-emerald-600" />}
-            Mark all present
-          </button>
           <a
             href={`/api/attendance/export?month=${year}-${pad(month)}`}
             className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 text-white px-4 py-2 text-sm font-medium hover:bg-indigo-700 shadow-sm shadow-indigo-200"
@@ -196,9 +161,20 @@ export function AttendanceClient({
                     const sun = isSunday(year, month, d);
                     const isToday = isoDate(year, month, d) === todayISO;
                     return (
-                      <th key={d} className={cn("px-0 py-2 text-center text-[11px] font-semibold w-9 min-w-9 border-r border-slate-100", sun ? "bg-slate-100 text-slate-400" : "text-slate-500", isToday && "bg-indigo-50 text-indigo-700")}>
+                      <th
+                        key={d}
+                        className={cn(
+                          "px-0 py-2 text-center text-[11px] font-semibold w-9 min-w-9 border-r border-slate-100",
+                          sun ? "bg-slate-100 text-slate-400" : "text-slate-500",
+                          isToday && "bg-indigo-600 text-white ring-2 ring-inset ring-indigo-800"
+                        )}
+                      >
                         <div>{d}</div>
-                        <div className="text-[9px] font-normal opacity-80">{["S","M","T","W","T","F","S"][new Date(year, month - 1, d).getDay()]}</div>
+                        <div className={cn("text-[9px] font-normal", isToday ? "text-indigo-100" : "opacity-80")}>
+                          {isToday
+                            ? "Today"
+                            : ["S", "M", "T", "W", "T", "F", "S"][new Date(year, month - 1, d).getDay()]}
+                        </div>
                       </th>
                     );
                   })}
@@ -230,7 +206,7 @@ export function AttendanceClient({
                         const isPending = pendingKey === key;
                         const isToday = isoDate(year, month, d) === todayISO;
                         return (
-                          <td key={d} className={cn("p-0.5 text-center border-r border-slate-100", sun && "bg-slate-50", isToday && !sun && "bg-indigo-50/30")}>
+                          <td key={d} className={cn("p-0.5 text-center border-r border-slate-100", sun && "bg-slate-50", isToday && "bg-indigo-100/70 ring-1 ring-inset ring-indigo-300")}>
                             <button
                               type="button"
                               disabled={sun || isPending}
