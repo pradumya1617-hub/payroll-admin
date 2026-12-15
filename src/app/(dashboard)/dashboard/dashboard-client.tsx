@@ -1,0 +1,469 @@
+﻿"use client";
+
+import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  CalendarDays,
+  CheckCircle2,
+  XCircle,
+  AlertCircle,
+  FileSpreadsheet,
+  Users,
+  ReceiptIndianRupee,
+  Plus,
+  Download,
+  Clock,
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  Sun,
+} from "lucide-react";
+import { toast } from "sonner";
+import { cn, formatINR, monthName } from "@/lib/utils";
+
+type RosterItem = {
+  id: string;
+  code: string;
+  name: string;
+  designation: string | null;
+  department: string | null;
+  status: "PRESENT" | "ABSENT" | "OFF" | "UNMARKED";
+};
+
+type RecentSlip = {
+  id: string;
+  employeeName: string;
+  employeeCode: string;
+  month: number;
+  year: number;
+  netPay: string;
+  generatedAt: string;
+};
+
+export function DashboardClient(props: {
+  greeting: string;
+  adminName: string;
+  todayISO: string;
+  todayLabel: string;
+  isTodayInSelectedMonth: boolean;
+  todayIsSunday: boolean;
+  year: number;
+  month: number;
+  monthLabel: string;
+  roster: RosterItem[];
+  stats: {
+    presentToday: number;
+    absentToday: number;
+    notMarkedToday: number;
+    slipsGenerated: number;
+    slipsTotal: number;
+    unmarkedMonthTotal: number;
+  };
+  recentSlips: RecentSlip[];
+  companyName: string;
+}) {
+  const router = useRouter();
+  const [roster, setRoster] = useState<RosterItem[]>(props.roster);
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [, startTransition] = useTransition();
+
+  const markedCount = useMemo(
+    () => roster.filter((r) => r.status === "PRESENT" || r.status === "ABSENT").length,
+    [roster]
+  );
+  const totalMarkable = useMemo(() => roster.filter((r) => r.status !== "OFF").length, [roster]);
+  const presentCount = useMemo(() => roster.filter((r) => r.status === "PRESENT").length, [roster]);
+  const absentCount = useMemo(() => roster.filter((r) => r.status === "ABSENT").length, [roster]);
+  const notMarkedCount = useMemo(() => roster.filter((r) => r.status === "UNMARKED").length, [roster]);
+
+  function changeMonth(delta: number) {
+    let m = props.month + delta;
+    let y = props.year;
+    if (m < 1) { m = 12; y--; }
+    if (m > 12) { m = 1; y++; }
+    router.push(`/dashboard?month=${y}-${String(m).padStart(2, "0")}`);
+  }
+
+  async function mark(employeeId: string, status: "PRESENT" | "ABSENT") {
+    if (!props.isTodayInSelectedMonth || props.todayIsSunday) return;
+    const prev = roster.find((r) => r.id === employeeId)?.status || "UNMARKED";
+    if (prev === status) return;
+    setPendingId(employeeId);
+    setRoster((rs) => rs.map((r) => (r.id === employeeId ? { ...r, status } : r)));
+    try {
+      const res = await fetch("/api/attendance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ employeeId, date: props.todayISO, status }),
+      });
+      if (!res.ok) throw new Error("Failed");
+      const emp = roster.find((r) => r.id === employeeId);
+      toast.success(`${emp?.name || "Employee"} marked ${status === "PRESENT" ? "present" : "absent"}`, {
+        action: prev !== "OFF" ? {
+          label: "Undo",
+          onClick: () => undoMark(employeeId, prev),
+        } : undefined,
+      });
+      startTransition(() => router.refresh());
+    } catch {
+      setRoster((rs) => rs.map((r) => (r.id === employeeId ? { ...r, status: prev } : r)));
+      toast.error("Could not update attendance. Please try again.");
+    } finally {
+      setPendingId(null);
+    }
+  }
+
+  async function undoMark(employeeId: string, prev: RosterItem["status"]) {
+    if (prev === "UNMARKED") {
+      // delete record by setting to UNMARKED via a special call
+      setRoster((rs) => rs.map((r) => (r.id === employeeId ? { ...r, status: "UNMARKED" } : r)));
+      await fetch("/api/attendance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ employeeId, date: props.todayISO, status: "UNMARKED" }),
+      });
+      router.refresh();
+      return;
+    }
+    await mark(employeeId, prev as "PRESENT" | "ABSENT");
+  }
+
+  const progressPct = totalMarkable === 0 ? 100 : Math.round((markedCount / totalMarkable) * 100);
+
+  return (
+    <div className="space-y-6">
+      {/* Hero */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="text-sm font-medium text-indigo-600 mb-1">{props.todayLabel}</p>
+          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900">
+            {props.greeting}, {props.adminName} <span className="inline-block">👋</span>
+          </h1>
+          <p className="text-slate-500 mt-1 text-sm">
+            Here&apos;s what&apos;s happening with your team today.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white shadow-sm">
+            <button onClick={() => changeMonth(-1)} className="h-9 w-9 inline-flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-50 rounded-l-xl" aria-label="Previous month">
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <div className="px-3 text-sm font-medium text-slate-700 min-w-[140px] text-center border-x border-slate-200 h-9 inline-flex items-center justify-center">
+              <CalendarDays className="h-4 w-4 mr-2 text-slate-400" />
+              {props.monthLabel}
+            </div>
+            <button onClick={() => changeMonth(1)} className="h-9 w-9 inline-flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-50 rounded-r-xl" aria-label="Next month">
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Actions */}
+      <div className="flex flex-wrap gap-3">
+        <Link
+          href="/attendance"
+          className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 text-white px-4 py-2.5 text-sm font-medium hover:bg-indigo-700 transition shadow-sm shadow-indigo-200"
+        >
+          <CalendarDays className="h-4 w-4" />
+          Mark Today&apos;s Attendance
+        </Link>
+        <a
+          href={`/api/attendance/export?month=${props.year}-${String(props.month).padStart(2, "0")}`}
+          className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition shadow-sm"
+        >
+          <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+          Export .xlsx
+        </a>
+      </div>
+
+      {/* KPI cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <KpiCard
+          label="Present today"
+          value={`${presentCount}`}
+          sub={props.isTodayInSelectedMonth && !props.todayIsSunday ? `of ${totalMarkable} employees` : props.todayIsSunday ? "Sunday — week off" : "Not today"}
+          icon={<CheckCircle2 className="h-5 w-5" />}
+          iconClass="bg-emerald-50 text-emerald-600"
+          href="/attendance"
+        />
+        <KpiCard
+          label="Absent today"
+          value={`${absentCount}`}
+          sub={props.isTodayInSelectedMonth && !props.todayIsSunday ? "Marked absent" : "—"}
+          icon={<XCircle className="h-5 w-5" />}
+          iconClass="bg-rose-50 text-rose-600"
+          href="/attendance"
+        />
+        <KpiCard
+          label="Not marked"
+          value={`${notMarkedCount}`}
+          sub={props.isTodayInSelectedMonth && !props.todayIsSunday ? "Need attention" : "All clear"}
+          icon={<AlertCircle className="h-5 w-5" />}
+          iconClass="bg-amber-50 text-amber-600"
+          href="/attendance"
+          highlight={notMarkedCount > 0 && props.isTodayInSelectedMonth && !props.todayIsSunday}
+        />
+        <KpiCard
+          label="Slips this month"
+          value={`${props.stats.slipsGenerated} / ${props.stats.slipsTotal}`}
+          sub={`${props.monthLabel}`}
+          icon={<ReceiptIndianRupee className="h-5 w-5" />}
+          iconClass="bg-indigo-50 text-indigo-600"
+          href="/salary/history"
+        />
+      </div>
+
+      {/* Main grid */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+        {/* Roster */}
+        <div className="xl:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between gap-4">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">Today&apos;s roster</h2>
+              <p className="text-sm text-slate-500 mt-0.5">
+                {props.isTodayInSelectedMonth
+                  ? props.todayIsSunday
+                    ? "Sunday — weekly off for everyone."
+                    : `${markedCount} of ${totalMarkable} marked for today`
+                  : `Viewing ${props.monthLabel}. Switch to the current month to mark today.`}
+              </p>
+            </div>
+            {props.isTodayInSelectedMonth && !props.todayIsSunday && (
+              <div className="hidden sm:flex items-center gap-3 min-w-[180px]">
+                <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
+                  <div className="h-full bg-indigo-600 rounded-full transition-all" style={{ width: `${progressPct}%` }} />
+                </div>
+                <span className="text-xs font-medium text-slate-500 w-10 text-right">{progressPct}%</span>
+              </div>
+            )}
+          </div>
+
+          {props.todayIsSunday && props.isTodayInSelectedMonth ? (
+            <div className="p-10 flex flex-col items-center justify-center text-center">
+              <div className="h-14 w-14 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mb-4">
+                <Sun className="h-7 w-7" />
+              </div>
+              <h3 className="text-base font-semibold text-slate-900">It&apos;s Sunday — week off</h3>
+              <p className="text-sm text-slate-500 mt-1 max-w-sm">
+                Attendance marking is closed for today. Use the Attendance page to review or update this month&apos;s records.
+              </p>
+              <Link href="/attendance" className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-indigo-600 hover:text-indigo-700">
+                Go to Attendance <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {roster.length === 0 ? (
+                <div className="p-10 text-center">
+                  <div className="h-12 w-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-3">
+                    <Users className="h-6 w-6" />
+                  </div>
+                  <p className="text-sm font-medium text-slate-900">No active employees yet</p>
+                  <p className="text-sm text-slate-500 mt-1">Add your first employee to start tracking attendance.</p>
+                  <Link href="/employees/new" className="mt-4 inline-flex items-center gap-2 rounded-xl bg-indigo-600 text-white px-4 py-2 text-sm font-medium hover:bg-indigo-700">
+                    <Plus className="h-4 w-4" /> Add employee
+                  </Link>
+                </div>
+              ) : (
+                roster.map((emp) => (
+                  <div key={emp.id} className="px-6 py-3.5 flex items-center gap-4 hover:bg-slate-50/60 transition-colors">
+                    <div className="h-9 w-9 rounded-full bg-indigo-50 text-indigo-700 flex items-center justify-center text-xs font-semibold flex-shrink-0">
+                      {emp.name.split(" ").filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase()}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <p className="text-sm font-medium text-slate-900 truncate">{emp.name}</p>
+                        <span className="text-[11px] text-slate-400 font-mono">{emp.code}</span>
+                      </div>
+                      <p className="text-xs text-slate-500 truncate">{emp.designation || emp.department || "—"}</p>
+                    </div>
+                    <StatusChip status={emp.status} />
+                    {props.isTodayInSelectedMonth && !props.todayIsSunday && (
+                      <div className="flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden flex-shrink-0">
+                        <button
+                          onClick={() => mark(emp.id, "PRESENT")}
+                          disabled={pendingId === emp.id}
+                          className={cn(
+                            "px-3 py-1.5 text-xs font-semibold transition-colors",
+                            emp.status === "PRESENT"
+                              ? "bg-emerald-600 text-white"
+                              : "text-slate-500 hover:bg-emerald-50 hover:text-emerald-700"
+                          )}
+                          title="Mark present"
+                        >
+                          P
+                        </button>
+                        <div className="w-px h-6 bg-slate-200" />
+                        <button
+                          onClick={() => mark(emp.id, "ABSENT")}
+                          disabled={pendingId === emp.id}
+                          className={cn(
+                            "px-3 py-1.5 text-xs font-semibold transition-colors",
+                            emp.status === "ABSENT"
+                              ? "bg-rose-600 text-white"
+                              : "text-slate-500 hover:bg-rose-50 hover:text-rose-700"
+                          )}
+                          title="Mark absent"
+                        >
+                          A
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Sidebar */}
+        <div className="space-y-6">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
+            <h2 className="text-base font-semibold text-slate-900 mb-4">Quick actions</h2>
+            <div className="space-y-2">
+              <QuickAction href="/employees/new" icon={<Plus className="h-4 w-4" />} label="Add employee" />
+              <QuickAction href="/salary" icon={<ReceiptIndianRupee className="h-4 w-4" />} label="Generate salary slip" />
+              <QuickAction href={`/api/attendance/export?month=${props.year}-${String(props.month).padStart(2, "0")}`} icon={<Download className="h-4 w-4" />} label="Export attendance (.xlsx)" external />
+              <QuickAction href="/attendance" icon={<CalendarCheckIcon />} label="Open attendance sheet" />
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
+            <h2 className="text-base font-semibold text-slate-900 mb-4">Alerts</h2>
+            <div className="space-y-3">
+              {props.isTodayInSelectedMonth && !props.todayIsSunday && notMarkedCount > 0 && (
+                <AlertItem tone="amber" text={`${notMarkedCount} employee${notMarkedCount === 1 ? "" : "s"} not marked today`} />
+              )}
+              {props.stats.unmarkedMonthTotal > 0 && (
+                <AlertItem tone="amber" text={`${props.stats.unmarkedMonthTotal} unmarked day${props.stats.unmarkedMonthTotal === 1 ? "" : "s"} in ${props.monthLabel}`} />
+              )}
+              {props.stats.slipsTotal - props.stats.slipsGenerated > 0 && (
+                <AlertItem tone="indigo" text={`${props.stats.slipsTotal - props.stats.slipsGenerated} salary slip${props.stats.slipsTotal - props.stats.slipsGenerated === 1 ? "" : "s"} pending for ${props.monthLabel}`} />
+              )}
+              {notMarkedCount === 0 && props.stats.unmarkedMonthTotal === 0 && (props.stats.slipsTotal - props.stats.slipsGenerated) <= 0 && (
+                <div className="flex items-start gap-3 text-sm text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-xl px-3 py-2.5">
+                  <CheckCircle2 className="h-4 w-4 mt-0.5 flex-shrink-0" />
+                  <span>All caught up. No pending actions.</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Recent slips */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">Recent salary slips</h2>
+            <p className="text-sm text-slate-500 mt-0.5">Latest slips generated for {props.monthLabel}.</p>
+          </div>
+          <Link href="/salary/history" className="text-sm font-medium text-indigo-600 hover:text-indigo-700 inline-flex items-center gap-1">
+            View all <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
+        {props.recentSlips.length === 0 ? (
+          <div className="p-10 text-center text-sm text-slate-500">
+            No salary slips generated for {props.monthLabel} yet.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-slate-100 text-left text-xs uppercase tracking-wider text-slate-500">
+                  <th className="px-6 py-3 font-medium">Employee</th>
+                  <th className="px-6 py-3 font-medium">Month</th>
+                  <th className="px-6 py-3 font-medium">Net Pay</th>
+                  <th className="px-6 py-3 font-medium">Generated</th>
+                  <th className="px-6 py-3 font-medium text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {props.recentSlips.map((s) => (
+                  <tr key={s.id} className="hover:bg-slate-50/60">
+                    <td className="px-6 py-3.5">
+                      <div className="font-medium text-slate-900">{s.employeeName}</div>
+                      <div className="text-xs text-slate-500 font-mono">{s.employeeCode}</div>
+                    </td>
+                    <td className="px-6 py-3.5 text-slate-700">{monthName(s.month)} {s.year}</td>
+                    <td className="px-6 py-3.5 font-medium text-slate-900">{formatINR(s.netPay)}</td>
+                    <td className="px-6 py-3.5 text-slate-500">{new Date(s.generatedAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</td>
+                    <td className="px-6 py-3.5 text-right">
+                      <a
+                        href={`/api/salary/pdf?employeeId=${encodeURIComponent(s.employeeName)}&slipId=${s.id}`}
+                        className="inline-flex items-center gap-1.5 text-indigo-600 hover:text-indigo-700 font-medium"
+                        onClick={(e) => { e.preventDefault(); window.open(`/api/salary/pdf?slipId=${s.id}`, "_blank"); }}
+                      >
+                        <Download className="h-4 w-4" /> PDF
+                      </a>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function KpiCard({ label, value, sub, icon, iconClass, href, highlight }: { label: string; value: string; sub: string; icon: React.ReactNode; iconClass: string; href: string; highlight?: boolean }) {
+  return (
+    <Link href={href} className={cn("bg-white rounded-2xl border p-5 shadow-sm hover:shadow-md transition-shadow block", highlight ? "border-amber-200 ring-1 ring-amber-100" : "border-slate-200")}>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <p className="text-sm font-medium text-slate-500">{label}</p>
+          <p className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">{value}</p>
+          <p className="mt-1 text-xs text-slate-500">{sub}</p>
+        </div>
+        <div className={cn("h-10 w-10 rounded-xl flex items-center justify-center flex-shrink-0", iconClass)}>
+          {icon}
+        </div>
+      </div>
+    </Link>
+  );
+}
+
+function StatusChip({ status }: { status: RosterItem["status"] }) {
+  const map = {
+    PRESENT: { label: "Present", cls: "bg-emerald-50 text-emerald-700 border-emerald-100" },
+    ABSENT: { label: "Absent", cls: "bg-rose-50 text-rose-700 border-rose-100" },
+    OFF: { label: "Off", cls: "bg-slate-100 text-slate-600 border-slate-200" },
+    UNMARKED: { label: "Unmarked", cls: "bg-amber-50 text-amber-700 border-amber-100" },
+  } as const;
+  const s = map[status];
+  return <span className={cn("inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-medium", s.cls)}>{s.label}</span>;
+}
+
+function QuickAction({ href, icon, label, external }: { href: string; icon: React.ReactNode; label: string; external?: boolean }) {
+  const cls = "flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors group";
+  const inner = (
+    <>
+      <span className="h-8 w-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center group-hover:bg-indigo-100 transition-colors">{icon}</span>
+      <span className="font-medium">{label}</span>
+    </>
+  );
+  if (external) return <a href={href} className={cls}>{inner}</a>;
+  return <Link href={href} className={cls}>{inner}</Link>;
+}
+
+function AlertItem({ tone, text }: { tone: "amber" | "indigo" | "rose"; text: string }) {
+  const tones = {
+    amber: "text-amber-800 bg-amber-50 border-amber-100",
+    indigo: "text-indigo-800 bg-indigo-50 border-indigo-100",
+    rose: "text-rose-800 bg-rose-50 border-rose-100",
+  } as const;
+  return (
+    <div className={cn("flex items-start gap-3 text-sm border rounded-xl px-3 py-2.5", tones[tone])}>
+      <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
+      <span>{text}</span>
+    </div>
+  );
+}
+
+function CalendarCheckIcon() {
+  return <Clock className="h-4 w-4" />;
+}
