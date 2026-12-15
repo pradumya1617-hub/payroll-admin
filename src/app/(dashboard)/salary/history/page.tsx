@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { formatINR, monthName } from "@/lib/utils";
 import Link from "next/link";
 import { Download, ReceiptIndianRupee } from "lucide-react";
+import { MonthFilter } from "@/components/month-filter";
 
 export const dynamic = "force-dynamic";
 
@@ -35,16 +36,12 @@ export default async function SalaryHistoryPage({
           <p className="text-sm text-slate-500 mt-1">View and download previously generated salary slips.</p>
         </div>
         <div className="flex items-center gap-2">
-          <form className="flex items-center gap-2">
-            <input
-              type="month"
-              name="month"
-              defaultValue={hasFilter ? `${year}-${String(month).padStart(2, "0")}` : ""}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10"
-            />
-            <button type="submit" className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Filter</button>
-            {hasFilter && <Link href="/salary/history" className="text-sm text-indigo-600 hover:text-indigo-700 font-medium px-2">Clear</Link>}
-          </form>
+          <MonthFilter
+            action="/salary/history"
+            month={hasFilter ? `${year}-${String(month).padStart(2, "0")}` : ""}
+            hasFilter={hasFilter}
+            clearHref="/salary/history"
+          />
         </div>
       </div>
 

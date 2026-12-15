@@ -50,6 +50,7 @@ export function DashboardClient(props: {
   year: number;
   month: number;
   monthLabel: string;
+  previousMonthLabel: string;
   roster: RosterItem[];
   stats: {
     presentSelected: number;
@@ -57,6 +58,7 @@ export function DashboardClient(props: {
     notMarkedSelected: number;
     slipsGenerated: number;
     slipsTotal: number;
+    pendingPreviousMonthSlips: number;
     unmarkedMonthTotal: number;
   };
   recentSlips: RecentSlip[];
@@ -93,7 +95,7 @@ export function DashboardClient(props: {
   }
 
   async function mark(employeeId: string, status: "PRESENT" | "ABSENT") {
-    if (props.selectedDateIsSunday) return;
+    if (!props.isSelectedDateToday || props.selectedDateIsSunday) return;
     const prev = roster.find((r) => r.id === employeeId)?.status || "UNMARKED";
     if (prev === status) return;
     setPendingId(employeeId);
@@ -183,7 +185,7 @@ export function DashboardClient(props: {
           className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 text-white px-4 py-2.5 text-sm font-medium hover:bg-indigo-700 transition shadow-sm shadow-indigo-200"
         >
           <CalendarDays className="h-4 w-4" />
-          Mark Attendance for {props.isSelectedDateToday ? "Today" : "Selected Date"}
+          {props.isSelectedDateToday ? "Mark Attendance for Today" : "View Attendance"}
         </Link>
         <a
           href={exportHref}
@@ -243,7 +245,9 @@ export function DashboardClient(props: {
               <p className="text-sm text-slate-500 mt-0.5">
                 {props.selectedDateIsSunday
                   ? "Sunday — weekly off for everyone."
-                  : `${markedCount} of ${totalMarkable} marked for ${dateSubject}`}
+                  : props.isSelectedDateToday
+                    ? `${markedCount} of ${totalMarkable} marked today`
+                    : "View only — attendance can be marked for today only."}
               </p>
             </div>
             {!props.selectedDateIsSunday && (
@@ -296,35 +300,39 @@ export function DashboardClient(props: {
                       <p className="text-xs text-slate-500 truncate">{emp.designation || emp.department || "—"}</p>
                     </div>
                     <StatusChip status={emp.status} />
-                    <div className="flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden flex-shrink-0">
-                      <button
-                        onClick={() => mark(emp.id, "PRESENT")}
-                        disabled={pendingId === emp.id}
-                        className={cn(
-                          "px-3 py-1.5 text-xs font-semibold transition-colors",
-                          emp.status === "PRESENT"
-                            ? "bg-emerald-600 text-white"
-                            : "text-slate-500 hover:bg-emerald-50 hover:text-emerald-700"
-                        )}
-                        title="Mark present"
-                      >
-                        P
-                      </button>
-                      <div className="w-px h-6 bg-slate-200" />
-                      <button
-                        onClick={() => mark(emp.id, "ABSENT")}
-                        disabled={pendingId === emp.id}
-                        className={cn(
-                          "px-3 py-1.5 text-xs font-semibold transition-colors",
-                          emp.status === "ABSENT"
-                            ? "bg-rose-600 text-white"
-                            : "text-slate-500 hover:bg-rose-50 hover:text-rose-700"
-                        )}
-                        title="Mark absent"
-                      >
-                        A
-                      </button>
-                    </div>
+                    {props.isSelectedDateToday ? (
+                      <div className="flex items-center rounded-lg border border-slate-200 bg-white overflow-hidden flex-shrink-0">
+                        <button
+                          onClick={() => mark(emp.id, "PRESENT")}
+                          disabled={pendingId === emp.id}
+                          className={cn(
+                            "px-3 py-1.5 text-xs font-semibold transition-colors",
+                            emp.status === "PRESENT"
+                              ? "bg-emerald-600 text-white"
+                              : "text-slate-500 hover:bg-emerald-50 hover:text-emerald-700"
+                          )}
+                          title="Mark present"
+                        >
+                          P
+                        </button>
+                        <div className="w-px h-6 bg-slate-200" />
+                        <button
+                          onClick={() => mark(emp.id, "ABSENT")}
+                          disabled={pendingId === emp.id}
+                          className={cn(
+                            "px-3 py-1.5 text-xs font-semibold transition-colors",
+                            emp.status === "ABSENT"
+                              ? "bg-rose-600 text-white"
+                              : "text-slate-500 hover:bg-rose-50 hover:text-rose-700"
+                          )}
+                          title="Mark absent"
+                        >
+                          A
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-slate-400 hidden sm:inline">View only</span>
+                    )}
                   </div>
                 ))
               )}
@@ -353,10 +361,10 @@ export function DashboardClient(props: {
               {props.stats.unmarkedMonthTotal > 0 && (
                 <AlertItem tone="amber" text={`${props.stats.unmarkedMonthTotal} unmarked day${props.stats.unmarkedMonthTotal === 1 ? "" : "s"} in ${props.monthLabel}`} />
               )}
-              {props.stats.slipsTotal - props.stats.slipsGenerated > 0 && (
-                <AlertItem tone="indigo" text={`${props.stats.slipsTotal - props.stats.slipsGenerated} salary slip${props.stats.slipsTotal - props.stats.slipsGenerated === 1 ? "" : "s"} pending for ${props.monthLabel}`} />
+              {props.stats.pendingPreviousMonthSlips > 0 && (
+                <AlertItem tone="indigo" text={`${props.stats.pendingPreviousMonthSlips} salary slip${props.stats.pendingPreviousMonthSlips === 1 ? "" : "s"} pending for ${props.previousMonthLabel}`} />
               )}
-              {notMarkedCount === 0 && props.stats.unmarkedMonthTotal === 0 && (props.stats.slipsTotal - props.stats.slipsGenerated) <= 0 && (
+              {notMarkedCount === 0 && props.stats.unmarkedMonthTotal === 0 && props.stats.pendingPreviousMonthSlips === 0 && (
                 <div className="flex items-start gap-3 text-sm text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-xl px-3 py-2.5">
                   <CheckCircle2 className="h-4 w-4 mt-0.5 flex-shrink-0" />
                   <span>All caught up. No pending actions.</span>

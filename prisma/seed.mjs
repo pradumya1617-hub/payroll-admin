@@ -9,8 +9,8 @@ const adapter = new PrismaPg(pool);
 const prisma = new PrismaClient({ adapter });
 
 async function main() {
-  const email = (process.env.ADMIN_EMAIL || "admin@company.com").toLowerCase().trim();
-  const password = process.env.ADMIN_PASSWORD || "admin123";
+  const email = (process.env.ADMIN_EMAIL || "rsauto@admin.com").toLowerCase().trim();
+  const password = process.env.ADMIN_PASSWORD || "VishalDighi@2424";
   const name = process.env.ADMIN_NAME || "Admin";
   const hash = await bcrypt.hash(password, 10);
 

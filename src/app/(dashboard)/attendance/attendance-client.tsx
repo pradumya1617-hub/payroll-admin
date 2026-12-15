@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, ChevronRight, CalendarDays, FileSpreadsheet } from "lucide-react";
+import { FileSpreadsheet } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { MonthFilter } from "@/components/month-filter";
 
 type Employee = { id: string; code: string; name: string; department: string | null };
 type Status = "PRESENT" | "ABSENT" | "OFF" | "HOLIDAY" | "";
@@ -18,17 +19,17 @@ function isoDate(y: number, m: number, d: number) { return `${y}-${pad(m)}-${pad
 export function AttendanceClient({
   year,
   month,
-  monthLabel,
   daysInMonth,
   employees,
   initialRecords,
+  hasMonthFilter,
 }: {
   year: number;
   month: number;
-  monthLabel: string;
   daysInMonth: number;
   employees: Employee[];
   initialRecords: Record<string, string>;
+  hasMonthFilter: boolean;
 }) {
   const router = useRouter();
   const [records, setRecords] = useState<Record<string, string>>(initialRecords);
@@ -43,14 +44,6 @@ export function AttendanceClient({
     setRecords(initialRecords);
     setPendingKey(null);
   }, [initialRecords, year, month]);
-
-  function changeMonth(delta: number) {
-    let m = month + delta;
-    let y = year;
-    if (m < 1) { m = 12; y--; }
-    if (m > 12) { m = 1; y++; }
-    router.push(`/attendance?month=${y}-${pad(m)}`);
-  }
 
   function getStatus(empId: string, day: number): Status {
     const key = `${empId}|${isoDate(year, month, day)}`;
@@ -116,18 +109,12 @@ export function AttendanceClient({
           <p className="text-sm text-slate-500 mt-1">Mark daily attendance for your team. Sundays are automatically marked as off.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white shadow-sm">
-            <button onClick={() => changeMonth(-1)} className="h-9 w-9 inline-flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-50 rounded-l-xl" aria-label="Previous month">
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <div className="px-3 text-sm font-medium text-slate-700 min-w-[150px] text-center border-x border-slate-200 h-9 inline-flex items-center justify-center">
-              <CalendarDays className="h-4 w-4 mr-2 text-slate-400" />
-              {monthLabel}
-            </div>
-            <button onClick={() => changeMonth(1)} className="h-9 w-9 inline-flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-50 rounded-r-xl" aria-label="Next month">
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
+          <MonthFilter
+            action="/attendance"
+            month={hasMonthFilter ? `${year}-${pad(month)}` : ""}
+            hasFilter={hasMonthFilter}
+            clearHref="/attendance"
+          />
           <a
             href={`/api/attendance/export?month=${year}-${pad(month)}`}
             className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 text-white px-4 py-2 text-sm font-medium hover:bg-indigo-700 shadow-sm shadow-indigo-200"

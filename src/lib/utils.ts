@@ -38,6 +38,14 @@ export function toISODate(date: Date) {
   return `${y}-${m}-${d}`;
 }
 
+// Calendar date in the admin's local timezone (avoids UTC off-by-one near midnight).
+export function toLocalISODate(date: Date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 export function parseMonthParam(value?: string | null) {
   const now = new Date();
   if (!value) return { year: now.getFullYear(), month: now.getMonth() + 1 };
@@ -55,9 +63,16 @@ export function monthParam(year: number, month: number) {
   return `${year}-${String(month).padStart(2, "0")}`;
 }
 
-export function calcSalary(monthlySalary: number, daysInMonth: number, absentDays: number) {
-  const perDayRate = monthlySalary / daysInMonth;
-  const deduction = absentDays * perDayRate;
-  const netPay = monthlySalary - deduction;
-  return { perDayRate, deduction, netPay };
+export function calcSalary(
+  monthlySalary: number,
+  daysInMonth: number,
+  presentDays: number,
+  offDays: number
+) {
+  const perDayRate = daysInMonth > 0 ? monthlySalary / daysInMonth : 0;
+  const payableDays = Math.min(daysInMonth, Math.max(0, presentDays + offDays));
+  const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
+  const netPay = round2((monthlySalary * payableDays) / daysInMonth);
+  const deduction = round2(monthlySalary - netPay);
+  return { perDayRate, payableDays, deduction, netPay };
 }

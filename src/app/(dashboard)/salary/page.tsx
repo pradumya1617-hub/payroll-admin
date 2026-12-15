@@ -13,9 +13,10 @@ export default async function SalaryPage({
   const now = new Date();
   let year = now.getFullYear();
   let month = now.getMonth() + 1;
+  let hasMonthFilter = false;
   if (params.month && /^\d{4}-\d{2}$/.test(params.month)) {
     const [y, m] = params.month.split("-").map(Number);
-    if (m >= 1 && m <= 12 && y >= 2000 && y <= 2100) { year = y; month = m; }
+    if (m >= 1 && m <= 12 && y >= 2000 && y <= 2100) { year = y; month = m; hasMonthFilter = true; }
   }
 
   const employees = await prisma.employee.findMany({
@@ -35,6 +36,7 @@ export default async function SalaryPage({
       monthLabel={`${monthName(month)} ${year}`}
       employees={employees.map(e => ({ ...e, monthlySalary: e.monthlySalary.toString() }))}
       selectedEmployeeId={selectedEmployeeId}
+      hasMonthFilter={hasMonthFilter}
     />
   );
 }

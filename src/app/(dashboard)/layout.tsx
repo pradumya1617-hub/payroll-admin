@@ -5,7 +5,7 @@ import { Sidebar } from "@/components/sidebar";
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const session = await getSession();
   if (!session) redirect("/login");
-  const companyName = process.env.COMPANY_NAME || "My Company";
+  const companyName = process.env.COMPANY_NAME || "Sri R.S. Automobile";
   return (
     <div className="min-h-screen bg-slate-50">
       <Sidebar companyName={companyName} />

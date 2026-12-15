@@ -42,7 +42,7 @@ export async function GET(req: NextRequest) {
   for (let d = 1; d <= daysInMonth; d++) dayHeaders.push(String(d));
 
   const headers = ["S.No", "Employee Code", "Employee Name", "Department", ...dayHeaders, "Present", "Absent", "Off", "Unmarked"];
-  ws.addRow([`${process.env.COMPANY_NAME || "My Company"} — Attendance Sheet`]);
+  ws.addRow([`${process.env.COMPANY_NAME || "Sri R.S. Automobile"} — Attendance Sheet`]);
   ws.addRow([`Month: ${monthName(month)} ${year}`]);
   ws.addRow([]);
   const headerRow = ws.addRow(headers);

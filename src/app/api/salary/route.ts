@@ -50,10 +50,15 @@ export async function GET(req: NextRequest) {
       if (sunday || status === "OFF" || status === "HOLIDAY") { offDays++; continue; }
       if (status === "PRESENT") presentDays++;
       else if (status === "ABSENT") absentDays++;
-      // unmarked weekdays count as neither present nor absent for calculation; we treat as not deducted but flag
+      // Unmarked working days are not paid under the present + week-off formula.
     }
     const monthlySalary = Number(e.monthlySalary);
-    const { perDayRate, deduction, netPay } = calcSalary(monthlySalary, daysInMonth, absentDays);
+    const { perDayRate, payableDays, deduction, netPay } = calcSalary(
+      monthlySalary,
+      daysInMonth,
+      presentDays,
+      offDays
+    );
     const slip = slipMap.get(e.id);
     return {
       employee: { id: e.id, code: e.code, name: e.name, designation: e.designation, department: e.department, monthlySalary: e.monthlySalary.toString() },
@@ -62,6 +67,7 @@ export async function GET(req: NextRequest) {
       monthLabel: `${monthName(month)} ${year}`,
       daysInMonth,
       perDayRate,
+      payableDays,
       presentDays,
       absentDays,
       offDays,
@@ -104,7 +110,12 @@ export async function POST(req: NextRequest) {
     }
 
     const monthlySalary = Number(employee.monthlySalary);
-    const { perDayRate, deduction, netPay } = calcSalary(monthlySalary, daysInMonth, absentDays);
+    const { perDayRate, deduction, netPay } = calcSalary(
+      monthlySalary,
+      daysInMonth,
+      presentDays,
+      offDays
+    );
 
     const slip = await prisma.salarySlip.upsert({
       where: { employeeId_month_year: { employeeId, month, year } },

@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
-import { getDaysInMonth, isSunday, toISODate, monthName } from "@/lib/utils";
+import { getDaysInMonth, isSunday, toISODate, toLocalISODate, monthName } from "@/lib/utils";
 import { DashboardClient } from "./dashboard-client";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +34,7 @@ export default async function DashboardPage({
   const session = await getSession();
   const params = await searchParams;
   const now = new Date();
-  const todayISO = toISODate(now);
+  const todayISO = toLocalISODate(now);
 
   // Prefer the date picker value. Keep month links working by selecting the 1st.
   const selectedDateISO = isValidISODate(params.date)
@@ -50,19 +50,29 @@ export default async function DashboardPage({
   const monthStart = new Date(Date.UTC(year, month - 1, 1));
   const monthEnd = new Date(Date.UTC(year, month - 1, daysInMonth));
 
+  // Salary slips are usually completed for the month that just ended.
+  const prevMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const prevYear = prevMonthDate.getFullYear();
+  const prevMonth = prevMonthDate.getMonth() + 1;
+  const previousMonthLabel = `${monthName(prevMonth)} ${prevYear}`;
+
   const employees = await prisma.employee.findMany({
     where: { status: "ACTIVE" },
     orderBy: { name: "asc" },
     select: { id: true, code: true, name: true, designation: true, department: true },
   });
 
-  const [monthAttendance, slips, recentSlips] = await Promise.all([
+  const [monthAttendance, slips, previousMonthSlips, recentSlips] = await Promise.all([
     prisma.attendance.findMany({
       where: { date: { gte: monthStart, lte: monthEnd } },
       select: { employeeId: true, date: true, status: true },
     }),
     prisma.salarySlip.findMany({
       where: { month, year },
+      select: { id: true, employeeId: true },
+    }),
+    prisma.salarySlip.findMany({
+      where: { month: prevMonth, year: prevYear },
       select: { id: true, employeeId: true },
     }),
     prisma.salarySlip.findMany({
@@ -105,6 +115,8 @@ export default async function DashboardPage({
 
   const slipsGenerated = slips.length;
   const slipsTotal = employees.length;
+  const previousMonthSlipsGenerated = previousMonthSlips.length;
+  const pendingPreviousMonthSlips = Math.max(0, slipsTotal - previousMonthSlipsGenerated);
 
   // Unmarked working days in the selected month, up to the selected date.
   let unmarkedMonthTotal = 0;
@@ -139,6 +151,7 @@ export default async function DashboardPage({
       year={year}
       month={month}
       monthLabel={`${monthName(month)} ${year}`}
+      previousMonthLabel={previousMonthLabel}
       roster={roster}
       stats={{
         presentSelected,
@@ -146,6 +159,7 @@ export default async function DashboardPage({
         notMarkedSelected,
         slipsGenerated,
         slipsTotal,
+        pendingPreviousMonthSlips,
         unmarkedMonthTotal,
       }}
       recentSlips={recentSlips.map((s) => ({
@@ -157,7 +171,7 @@ export default async function DashboardPage({
         netPay: s.netPay.toString(),
         generatedAt: s.generatedAt.toISOString(),
       }))}
-      companyName={process.env.COMPANY_NAME || "My Company"}
+      companyName={process.env.COMPANY_NAME || "Sri R.S. Automobile"}
     />
   );
 }

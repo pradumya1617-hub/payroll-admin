@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
 
   if (!slip) return NextResponse.json({ error: "Salary slip not found." }, { status: 404 });
 
-  const companyName = process.env.COMPANY_NAME || "My Company";
+  const companyName = process.env.COMPANY_NAME || "Sri R.S. Automobile";
   const monthLabel = `${monthName(slip.month)} ${slip.year}`;
   const perDay = Number(slip.perDayRate);
   const gross = Number(slip.gross);
@@ -128,7 +128,8 @@ export async function GET(req: NextRequest) {
           ),
           React.createElement(View, { style: styles.row }, React.createElement(Text, { style: [styles.cell, styles.cellLabel] }, "Monthly Gross Salary"), React.createElement(Text, { style: [styles.cell, styles.cellValue] }, fmt(gross))),
           React.createElement(View, { style: styles.row }, React.createElement(Text, { style: [styles.cell, styles.cellLabel] }, "Per-Day Rate (Gross / Days in Month)"), React.createElement(Text, { style: [styles.cell, styles.cellValue] }, fmt(perDay))),
-          React.createElement(View, { style: styles.row }, React.createElement(Text, { style: [styles.cell, styles.cellLabel] }, `Deduction for Absent Days (${slip.absentDays} x ${fmt(perDay)})`), React.createElement(Text, { style: [styles.cell, styles.cellValue, { color: "#be123c" }] }, `- ${fmt(deduction)}`)),
+          React.createElement(View, { style: styles.row }, React.createElement(Text, { style: [styles.cell, styles.cellLabel] }, `Payable Days (${slip.presentDays} Present + ${slip.offDays} Week Off)`), React.createElement(Text, { style: [styles.cell, styles.cellValue] }, `${slip.presentDays + slip.offDays} day(s)`)),
+          React.createElement(View, { style: styles.row }, React.createElement(Text, { style: [styles.cell, styles.cellLabel] }, "Deduction (Absent / Unmarked Days)"), React.createElement(Text, { style: [styles.cell, styles.cellValue, { color: "#be123c" }] }, `- ${fmt(deduction)}`)),
           React.createElement(
             View,
             { style: styles.totalRow },
@@ -141,7 +142,7 @@ export async function GET(req: NextRequest) {
       React.createElement(
         Text,
         { style: styles.note },
-        "Note: Sundays are treated as weekly off and are not deducted. Net pay is calculated as Monthly Salary minus (Absent Days x Per-Day Rate). This is a system-generated slip."
+        "Note: Net pay is calculated as Per-Day Rate x (Present Days + Week-Off Days). Sundays are weekly off. Absent and unmarked working days are not paid. This is a system-generated slip."
       ),
 
       React.createElement(

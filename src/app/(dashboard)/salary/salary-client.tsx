@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CalendarDays, ChevronLeft, ChevronRight, Download, FileText, Loader2, ReceiptIndianRupee, Save } from "lucide-react";
+import { Download, Loader2, ReceiptIndianRupee, Save } from "lucide-react";
 import { toast } from "sonner";
-import { formatINR, monthName } from "@/lib/utils";
+import { formatINR } from "@/lib/utils";
+import { MonthFilter } from "@/components/month-filter";
 
 type Employee = {
   id: string;
@@ -22,6 +23,7 @@ type SalaryRow = {
   monthLabel: string;
   daysInMonth: number;
   perDayRate: number;
+  payableDays: number;
   presentDays: number;
   absentDays: number;
   offDays: number;
@@ -39,12 +41,14 @@ export function SalaryClient({
   monthLabel,
   employees,
   selectedEmployeeId,
+  hasMonthFilter,
 }: {
   year: number;
   month: number;
   monthLabel: string;
   employees: Employee[];
   selectedEmployeeId: string;
+  hasMonthFilter: boolean;
 }) {
   const router = useRouter();
   const [employeeId, setEmployeeId] = useState(selectedEmployeeId);
@@ -68,14 +72,6 @@ export function SalaryClient({
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [employeeId, year, month]);
-
-  function changeMonth(delta: number) {
-    let m = month + delta;
-    let y = year;
-    if (m < 1) { m = 12; y--; }
-    if (m > 12) { m = 1; y++; }
-    router.push(`/salary?month=${y}-${pad(m)}&employeeId=${encodeURIComponent(employeeId)}`);
-  }
 
   function onEmployeeChange(id: string) {
     setEmployeeId(id);
@@ -115,18 +111,13 @@ export function SalaryClient({
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Salary slips</h1>
           <p className="text-sm text-slate-500 mt-1">Calculate monthly salary from attendance and generate a PDF slip.</p>
         </div>
-        <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white shadow-sm w-fit">
-          <button onClick={() => changeMonth(-1)} className="h-9 w-9 inline-flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-50 rounded-l-xl" aria-label="Previous month">
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-          <div className="px-3 text-sm font-medium text-slate-700 min-w-[150px] text-center border-x border-slate-200 h-9 inline-flex items-center justify-center">
-            <CalendarDays className="h-4 w-4 mr-2 text-slate-400" />
-            {monthLabel}
-          </div>
-          <button onClick={() => changeMonth(1)} className="h-9 w-9 inline-flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-50 rounded-r-xl" aria-label="Next month">
-            <ChevronRight className="h-4 w-4" />
-          </button>
-        </div>
+        <MonthFilter
+          action="/salary"
+          month={hasMonthFilter ? `${year}-${pad(month)}` : ""}
+          hasFilter={hasMonthFilter}
+          clearHref={`/salary?employeeId=${encodeURIComponent(employeeId)}`}
+          extraFields={{ employeeId }}
+        />
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
@@ -179,9 +170,9 @@ export function SalaryClient({
                 <p className="text-sm font-semibold text-indigo-900">Salary formula</p>
                 <p className="text-xs text-indigo-700 mt-1 leading-relaxed">
                   Per-day rate = Monthly salary / Days in month.<br />
-                  Deduction = Absent days × Per-day rate.<br />
-                  Net pay = Monthly salary − Deduction.<br />
-                  Sundays are week-off (not deducted). No paid leave policy.
+                  Payable days = Present days + Week-off days.<br />
+                  Net pay = Per-day rate × Payable days.<br />
+                  Absent and unmarked working days are not paid. No paid leave policy.
                 </p>
               </div>
             </div>
@@ -212,8 +203,9 @@ export function SalaryClient({
               <div className="p-10 text-center text-sm text-slate-500">Select an employee to preview salary.</div>
             ) : (
               <>
-                <div className="p-6 grid grid-cols-2 sm:grid-cols-4 gap-4">
+                <div className="p-6 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-4">
                   <Stat label="Days in month" value={String(row.daysInMonth)} />
+                  <Stat label="Payable" value={String(row.payableDays)} tone="emerald" />
                   <Stat label="Present" value={String(row.presentDays)} tone="emerald" />
                   <Stat label="Absent" value={String(row.absentDays)} tone="rose" />
                   <Stat label="Week off" value={String(row.offDays)} tone="slate" />
@@ -224,9 +216,9 @@ export function SalaryClient({
                     <div className="divide-y divide-slate-100">
                       <Row label="Monthly gross salary" value={formatINR(row.gross)} />
                       <Row label={`Per-day rate (₹${row.gross.toLocaleString("en-IN")} / ${row.daysInMonth} days)`} value={formatINR(row.perDayRate)} />
-                      <Row label="Present days" value={`${row.presentDays} day(s)`} />
+                      <Row label={`Payable days (${row.presentDays} present + ${row.offDays} week off)`} value={`${row.payableDays} day(s)`} />
                       <Row label="Absent days" value={`${row.absentDays} day(s)`} />
-                      <Row label={`Deduction (${row.absentDays} × ${formatINR(row.perDayRate)})`} value={`- ${formatINR(row.deduction)}`} valueClass="text-rose-700 font-semibold" />
+                      <Row label="Deduction (absent / unmarked days)" value={`- ${formatINR(row.deduction)}`} valueClass="text-rose-700 font-semibold" />
                     </div>
                     <div className="flex items-center justify-between px-4 py-4 bg-indigo-50 border-t border-indigo-100">
                       <span className="text-sm font-semibold text-indigo-900">Net Pay</span>
@@ -236,7 +228,7 @@ export function SalaryClient({
 
                   {row.absentDays === 0 && row.presentDays === 0 && (
                     <p className="mt-3 text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
-                      No attendance marked for this month yet. Unmarked working days are not deducted automatically — mark absences on the Attendance page.
+                      No present days marked yet. Under this formula, only present days and week-off days are paid — unmarked working days are not paid.
                     </p>
                   )}
                 </div>

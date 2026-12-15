@@ -50,8 +50,8 @@ Admin-only web app to manage employee attendance and generate salary slips.
 Open http://localhost:3000
 
 ## Default seeded admin
-- Email: `admin@company.com` (or `ADMIN_EMAIL` from `.env`)
-- Password: `admin123` (or `ADMIN_PASSWORD` from `.env`)
+- Email: `rsauto@admin.com` (or `ADMIN_EMAIL` from `.env`)
+- Password: `VishalDighi@2424` (or `ADMIN_PASSWORD` from `.env`)
 
 Change these before deploying.
 

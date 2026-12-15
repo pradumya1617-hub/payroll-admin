@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { getDaysInMonth, toISODate, monthName } from "@/lib/utils";
+import { getDaysInMonth, toISODate } from "@/lib/utils";
 import { AttendanceClient } from "./attendance-client";
 
 export const dynamic = "force-dynamic";
@@ -13,9 +13,10 @@ export default async function AttendancePage({
   const now = new Date();
   let year = now.getFullYear();
   let month = now.getMonth() + 1;
+  let hasMonthFilter = false;
   if (params.month && /^\d{4}-\d{2}$/.test(params.month)) {
     const [y, m] = params.month.split("-").map(Number);
-    if (m >= 1 && m <= 12 && y >= 2000 && y <= 2100) { year = y; month = m; }
+    if (m >= 1 && m <= 12 && y >= 2000 && y <= 2100) { year = y; month = m; hasMonthFilter = true; }
   }
 
   const daysInMonth = getDaysInMonth(year, month);
@@ -43,10 +44,10 @@ export default async function AttendancePage({
     <AttendanceClient
       year={year}
       month={month}
-      monthLabel={`${monthName(month)} ${year}`}
       daysInMonth={daysInMonth}
       employees={employees}
       initialRecords={recordMap}
+      hasMonthFilter={hasMonthFilter}
     />
   );
 }
