@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/auth";
-import { getDaysInMonth, isSunday, toISODate, monthName } from "@/lib/utils";
+import { getDaysInMonth, isSunday, toISODate, monthName, calcSalary } from "@/lib/utils";
 import ExcelJS from "exceljs";
 
 export async function GET(req: NextRequest) {
@@ -65,7 +65,7 @@ export async function GET(req: NextRequest) {
     "Rate / Vehicle (Rs)",
     "Incentive (Rs)",
     "Fuel (Rs)",
-    "Total (Rs)",
+    "Net Pay (Rs)",
   ];
   ws.addRow([`${process.env.COMPANY_NAME || "Sri R.S. Automobile"} - Attendance Sheet`]);
   ws.addRow([`Month: ${monthName(month)} ${year}`]);
@@ -96,7 +96,7 @@ export async function GET(req: NextRequest) {
   ws.getColumn(summaryStart + 5).width = 15; // Rate / Vehicle
   ws.getColumn(summaryStart + 6).width = 13; // Incentive
   ws.getColumn(summaryStart + 7).width = 11; // Fuel
-  ws.getColumn(summaryStart + 8).width = 12; // Total
+  ws.getColumn(summaryStart + 8).width = 14; // Net Pay
 
   employees.forEach((emp, idx) => {
     const rowValues: (string | number)[] = [idx + 1, emp.code, emp.name, emp.department || "-"];
@@ -118,8 +118,9 @@ export async function GET(req: NextRequest) {
     const rate = incentive ? Number(incentive.ratePerVehicle) : 0;
     const incentiveAmount = incentive ? Number(incentive.amount) : 0;
     const fuelAmount = miscMap.get(emp.id) ? Number(miscMap.get(emp.id)!.fuelAmount) : 0;
-    const total = Math.round((incentiveAmount + fuelAmount) * 100) / 100;
-    rowValues.push(present, absent, off, unmarked, vehiclesSold, rate, incentiveAmount, fuelAmount, total);
+    const { netPay: salaryNetPay } = calcSalary(Number(emp.monthlySalary), daysInMonth, present, off);
+    const netPay = Math.round((salaryNetPay + incentiveAmount + fuelAmount + Number.EPSILON) * 100) / 100;
+    rowValues.push(present, absent, off, unmarked, vehiclesSold, rate, incentiveAmount, fuelAmount, netPay);
     const row = ws.addRow(rowValues);
 
     row.eachCell((cell, colNumber) => {
@@ -153,13 +154,13 @@ export async function GET(req: NextRequest) {
         }
       }
 
-      // Style the new totals columns a bit
-      const totalCol = summaryStart + 8;
+      // Style the earning/pay columns a bit
+      const netPayCol = summaryStart + 8;
       const incentiveCol = summaryStart + 6;
       const fuelCol = summaryStart + 7;
-      if (colNumber === incentiveCol || colNumber === fuelCol || colNumber === totalCol) {
+      if (colNumber === incentiveCol || colNumber === fuelCol || colNumber === netPayCol) {
         cell.numFmt = "#,##0.00";
-        if (colNumber === totalCol) cell.font = { bold: true, color: { argb: "FF4338CA" } };
+        if (colNumber === netPayCol) cell.font = { bold: true, color: { argb: "FF4338CA" } };
       }
       if (colNumber === summaryStart + 5) cell.numFmt = "#,##0.00";
     });
