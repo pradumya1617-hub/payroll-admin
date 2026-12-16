@@ -29,6 +29,11 @@ type SalaryRow = {
   offDays: number;
   gross: number;
   deduction: number;
+  salaryNetPay: number;
+  vehiclesSold: number;
+  incentiveRate: number;
+  incentiveAmount: number;
+  fuelAmount: number;
   netPay: number;
   slip: { id: string; generatedAt: string } | null;
 };
@@ -55,20 +60,26 @@ export function SalaryClient({
   const [row, setRow] = useState<SalaryRow | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [savingFuel, setSavingFuel] = useState(false);
+  const [fuelAmount, setFuelAmount] = useState("");
 
   useEffect(() => { setEmployeeId(selectedEmployeeId); }, [selectedEmployeeId]);
 
   useEffect(() => {
-    if (!employeeId) { setRow(null); return; }
+    if (!employeeId) { setRow(null); setFuelAmount(""); return; }
     let cancelled = false;
     setLoading(true);
     fetch(`/api/salary?month=${year}-${pad(month)}&employeeId=${encodeURIComponent(employeeId)}`)
       .then(async (r) => {
         const data = await r.json();
         if (!r.ok) throw new Error(data.error || "Failed to load");
-        if (!cancelled) setRow(data.rows?.[0] || null);
+        const next = data.rows?.[0] || null;
+        if (!cancelled) {
+          setRow(next);
+          setFuelAmount(next ? String(next.fuelAmount ?? 0) : "");
+        }
       })
-      .catch((e) => { if (!cancelled) { toast.error(e.message || "Failed to load salary preview."); setRow(null); } })
+      .catch((e) => { if (!cancelled) { toast.error(e.message || "Failed to load salary preview."); setRow(null); setFuelAmount(""); } })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [employeeId, year, month]);
@@ -93,12 +104,43 @@ export function SalaryClient({
       // refresh preview
       const r = await fetch(`/api/salary?month=${year}-${pad(month)}&employeeId=${encodeURIComponent(employeeId)}`);
       const d = await r.json();
-      if (r.ok) setRow(d.rows?.[0] || null);
+      if (r.ok) {
+        const next = d.rows?.[0] || null;
+        setRow(next);
+        setFuelAmount(next ? String(next.fuelAmount ?? 0) : "");
+      }
       router.refresh();
     } catch (e: any) {
       toast.error(e.message || "Failed to generate salary slip.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function saveFuel() {
+    if (!employeeId) return;
+    setSavingFuel(true);
+    try {
+      const res = await fetch("/api/miscellaneous", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ employeeId, month, year, fuelAmount: Number(fuelAmount || 0) }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to save fuel");
+      toast.success("Fuel amount saved for this month.");
+      const r = await fetch(`/api/salary?month=${year}-${pad(month)}&employeeId=${encodeURIComponent(employeeId)}`);
+      const d = await r.json();
+      if (r.ok) {
+        const next = d.rows?.[0] || null;
+        setRow(next);
+        setFuelAmount(next ? String(next.fuelAmount ?? 0) : "");
+      }
+      router.refresh();
+    } catch (e: any) {
+      toast.error(e.message || "Failed to save fuel amount.");
+    } finally {
+      setSavingFuel(false);
     }
   }
 
@@ -161,6 +203,32 @@ export function SalaryClient({
             )}
           </div>
 
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
+            <h2 className="text-base font-semibold text-slate-900 mb-4">Miscellaneous</h2>
+            <label className="block">
+              <span className="block text-sm font-medium text-slate-700 mb-1.5">Fuel amount (₹)</span>
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={fuelAmount}
+                  onChange={(e) => setFuelAmount(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10"
+                  placeholder="0"
+                />
+                <button
+                  onClick={saveFuel}
+                  disabled={savingFuel || !employeeId}
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+                >
+                  {savingFuel ? "Saving..." : "Save"}
+                </button>
+              </div>
+            </label>
+            <p className="mt-2 text-xs text-slate-500">Saved per employee per month. Fuel is added to net pay.</p>
+          </div>
+
           <div className="bg-indigo-50 rounded-2xl border border-indigo-100 p-5">
             <div className="flex items-start gap-3">
               <div className="h-9 w-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center flex-shrink-0">
@@ -170,9 +238,10 @@ export function SalaryClient({
                 <p className="text-sm font-semibold text-indigo-900">Salary formula</p>
                 <p className="text-xs text-indigo-700 mt-1 leading-relaxed">
                   Per-day rate = Monthly salary / Days in month.<br />
-                  Payable days = Present days + Week-off days.<br />
-                  Net pay = Per-day rate × Payable days.<br />
-                  Absent and unmarked working days are not paid. No paid leave policy.
+                  Salary earnings = Per-day rate × (Present + Week-off days).<br />
+                  Incentive = Vehicles sold × Rate per vehicle.<br />
+                  Net pay = Salary earnings + Incentive + Fuel.<br />
+                  Absent/unmarked working days are not paid.
                 </p>
               </div>
             </div>
@@ -203,12 +272,13 @@ export function SalaryClient({
               <div className="p-10 text-center text-sm text-slate-500">Select an employee to preview salary.</div>
             ) : (
               <>
-                <div className="p-6 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-4">
+                <div className="p-6 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-4">
                   <Stat label="Days in month" value={String(row.daysInMonth)} />
-                  <Stat label="Payable" value={String(row.payableDays)} tone="emerald" />
                   <Stat label="Present" value={String(row.presentDays)} tone="emerald" />
                   <Stat label="Absent" value={String(row.absentDays)} tone="rose" />
                   <Stat label="Week off" value={String(row.offDays)} tone="slate" />
+                  <Stat label="Vehicles sold" value={String(row.vehiclesSold)} tone="slate" />
+                  <Stat label="Fuel" value={formatINR(row.fuelAmount)} tone="slate" />
                 </div>
 
                 <div className="px-6 pb-6">
@@ -217,7 +287,9 @@ export function SalaryClient({
                       <Row label="Monthly gross salary" value={formatINR(row.gross)} />
                       <Row label={`Per-day rate (₹${row.gross.toLocaleString("en-IN")} / ${row.daysInMonth} days)`} value={formatINR(row.perDayRate)} />
                       <Row label={`Payable days (${row.presentDays} present + ${row.offDays} week off)`} value={`${row.payableDays} day(s)`} />
-                      <Row label="Absent days" value={`${row.absentDays} day(s)`} />
+                      <Row label="Salary earnings (attendance-based)" value={formatINR(row.salaryNetPay)} />
+                      <Row label={`Incentive (${row.vehiclesSold} vehicle${row.vehiclesSold === 1 ? "" : "s"} × ${formatINR(row.incentiveRate)})`} value={`+ ${formatINR(row.incentiveAmount)}`} valueClass="text-emerald-700 font-semibold" />
+                      <Row label="Fuel (miscellaneous)" value={`+ ${formatINR(row.fuelAmount)}`} valueClass="text-emerald-700 font-semibold" />
                       <Row label="Deduction (absent / unmarked days)" value={`- ${formatINR(row.deduction)}`} valueClass="text-rose-700 font-semibold" />
                     </div>
                     <div className="flex items-center justify-between px-4 py-4 bg-indigo-50 border-t border-indigo-100">

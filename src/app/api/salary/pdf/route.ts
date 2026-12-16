@@ -32,6 +32,11 @@ export async function GET(req: NextRequest) {
   const perDay = Number(slip.perDayRate);
   const gross = Number(slip.gross);
   const deduction = Number(slip.deduction);
+  const incentiveAmount = Number((slip as any).incentiveAmount ?? 0);
+  const incentiveRate = Number((slip as any).incentiveRate ?? 0);
+  const vehiclesSold = Number((slip as any).vehiclesSold ?? 0);
+  const fuelAmount = Number((slip as any).fuelAmount ?? 0);
+  const salaryEarnings = Math.round((perDay * (slip.presentDays + slip.offDays) + Number.EPSILON) * 100) / 100;
   const net = Number(slip.netPay);
 
   const styles = StyleSheet.create({
@@ -129,6 +134,9 @@ export async function GET(req: NextRequest) {
           React.createElement(View, { style: styles.row }, React.createElement(Text, { style: [styles.cell, styles.cellLabel] }, "Monthly Gross Salary"), React.createElement(Text, { style: [styles.cell, styles.cellValue] }, fmt(gross))),
           React.createElement(View, { style: styles.row }, React.createElement(Text, { style: [styles.cell, styles.cellLabel] }, "Per-Day Rate (Gross / Days in Month)"), React.createElement(Text, { style: [styles.cell, styles.cellValue] }, fmt(perDay))),
           React.createElement(View, { style: styles.row }, React.createElement(Text, { style: [styles.cell, styles.cellLabel] }, `Payable Days (${slip.presentDays} Present + ${slip.offDays} Week Off)`), React.createElement(Text, { style: [styles.cell, styles.cellValue] }, `${slip.presentDays + slip.offDays} day(s)`)),
+          React.createElement(View, { style: styles.row }, React.createElement(Text, { style: [styles.cell, styles.cellLabel] }, "Salary Earnings (Attendance-based)"), React.createElement(Text, { style: [styles.cell, styles.cellValue] }, fmt(salaryEarnings))),
+          React.createElement(View, { style: styles.row }, React.createElement(Text, { style: [styles.cell, styles.cellLabel] }, `Incentive (${vehiclesSold} Vehicles x ${fmt(incentiveRate)})`), React.createElement(Text, { style: [styles.cell, styles.cellValue, { color: "#047857" }] }, `+ ${fmt(incentiveAmount)}`)),
+          React.createElement(View, { style: styles.row }, React.createElement(Text, { style: [styles.cell, styles.cellLabel] }, "Fuel (Miscellaneous)"), React.createElement(Text, { style: [styles.cell, styles.cellValue, { color: "#047857" }] }, `+ ${fmt(fuelAmount)}`)),
           React.createElement(View, { style: styles.row }, React.createElement(Text, { style: [styles.cell, styles.cellLabel] }, "Deduction (Absent / Unmarked Days)"), React.createElement(Text, { style: [styles.cell, styles.cellValue, { color: "#be123c" }] }, `- ${fmt(deduction)}`)),
           React.createElement(
             View,

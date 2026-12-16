@@ -10,6 +10,8 @@ import {
   History,
   LogOut,
   Building2,
+  BadgeIndianRupee,
+  Car,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -17,6 +19,8 @@ const nav = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/employees", label: "Employees", icon: Users },
   { href: "/attendance", label: "Attendance", icon: CalendarCheck },
+  { href: "/sales", label: "Sales", icon: Car },
+  { href: "/incentives", label: "Incentives", icon: BadgeIndianRupee },
   { href: "/salary", label: "Salary Slips", icon: ReceiptIndianRupee },
   { href: "/salary/history", label: "Slip History", icon: History },
 ];

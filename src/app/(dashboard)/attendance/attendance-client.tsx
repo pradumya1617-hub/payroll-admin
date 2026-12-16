@@ -152,7 +152,7 @@ export function AttendanceClient({
                         key={d}
                         className={cn(
                           "px-0 py-2 text-center text-[11px] font-semibold w-9 min-w-9 border-r border-slate-100",
-                          sun ? "bg-slate-100 text-slate-400" : "text-slate-500",
+                          sun ? "bg-rose-100 text-rose-600" : "text-slate-500",
                           isToday && "bg-indigo-600 text-white ring-2 ring-inset ring-indigo-800"
                         )}
                       >
@@ -193,7 +193,7 @@ export function AttendanceClient({
                         const isPending = pendingKey === key;
                         const isToday = isoDate(year, month, d) === todayISO;
                         return (
-                          <td key={d} className={cn("p-0.5 text-center border-r border-slate-100", sun && "bg-slate-50", isToday && "bg-indigo-100/70 ring-1 ring-inset ring-indigo-300")}>
+                          <td key={d} className={cn("p-0.5 text-center border-r border-slate-100", sun && "bg-rose-50", isToday && "bg-indigo-100/70 ring-1 ring-inset ring-indigo-300")}>
                             <button
                               type="button"
                               disabled={sun || isPending}
@@ -201,7 +201,7 @@ export function AttendanceClient({
                               title={sun ? "Sunday (Off)" : `${emp.name} - ${isoDate(year, month, d)}`}
                               className={cn(
                                 "h-8 w-8 mx-auto rounded-md text-[11px] font-bold transition-all flex items-center justify-center",
-                                sun && "bg-slate-100 text-slate-400 cursor-default",
+                                sun && "bg-rose-100 text-rose-500 cursor-default border border-rose-200",
                                 !sun && status === "" && "bg-amber-50 text-amber-500 hover:bg-amber-100 border border-dashed border-amber-200",
                                 !sun && status === "PRESENT" && "bg-emerald-500 text-white hover:bg-emerald-600 shadow-sm",
                                 !sun && status === "ABSENT" && "bg-rose-500 text-white hover:bg-rose-600 shadow-sm",

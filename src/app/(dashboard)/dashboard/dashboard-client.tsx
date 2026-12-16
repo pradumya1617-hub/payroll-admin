@@ -16,6 +16,8 @@ import {
   Clock,
   ArrowRight,
   Sun,
+  Car,
+  Target,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn, formatINR, monthName } from "@/lib/utils";
@@ -60,6 +62,10 @@ export function DashboardClient(props: {
     slipsTotal: number;
     pendingPreviousMonthSlips: number;
     unmarkedMonthTotal: number;
+  };
+  sales: {
+    sold: number;
+    target: number;
   };
   recentSlips: RecentSlip[];
   companyName: string;
@@ -342,6 +348,13 @@ export function DashboardClient(props: {
 
         {/* Sidebar */}
         <div className="space-y-6">
+          <SalesTargetCard
+            sold={props.sales.sold}
+            target={props.sales.target}
+            monthLabel={props.monthLabel}
+            href={`/sales?month=${monthQuery}`}
+          />
+
           <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
             <h2 className="text-base font-semibold text-slate-900 mb-4">Quick actions</h2>
             <div className="space-y-2">
@@ -430,6 +443,70 @@ export function DashboardClient(props: {
         )}
       </div>
     </div>
+  );
+}
+
+function SalesTargetCard({ sold, target, monthLabel, href }: { sold: number; target: number; monthLabel: string; href: string }) {
+  const radius = 56;
+  const circumference = 2 * Math.PI * radius;
+  const pct = target > 0 ? Math.min(100, Math.round((sold / target) * 100)) : 0;
+  const over = target > 0 && sold > target;
+  const arc = target > 0 ? Math.min(1, sold / target) : 0;
+  const dash = circumference * arc;
+
+  return (
+    <Link href={href} className="block bg-white rounded-2xl border border-slate-200 shadow-sm p-6 hover:shadow-md hover:border-indigo-200 transition-all">
+      <div className="flex items-center justify-between gap-3 mb-4">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
+            <Car className="h-5 w-5 text-indigo-600" />
+            Sales vs Target
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">{monthLabel} - click to view report</p>
+        </div>
+        <ArrowRight className="h-4 w-4 text-slate-400" />
+      </div>
+
+      <div className="flex items-center gap-5">
+        <div className="relative h-32 w-32 flex-shrink-0">
+          <svg viewBox="0 0 140 140" className="h-full w-full -rotate-90">
+            <circle cx="70" cy="70" r={radius} fill="none" stroke="#E2E8F0" strokeWidth="18" />
+            <circle
+              cx="70"
+              cy="70"
+              r={radius}
+              fill="none"
+              stroke={over ? "#10B981" : "#4F46E5"}
+              strokeWidth="18"
+              strokeLinecap="round"
+              strokeDasharray={`${dash} ${circumference - dash}`}
+            />
+          </svg>
+          <div className="absolute inset-0 flex flex-col items-center justify-center">
+            <span className="text-2xl font-semibold text-slate-900">{target > 0 ? `${pct}%` : "—"}</span>
+            <span className="text-[11px] text-slate-500">achieved</span>
+          </div>
+        </div>
+        <div className="space-y-2 text-sm">
+          <div className="flex items-center gap-2">
+            <span className="h-2.5 w-2.5 rounded-full bg-indigo-600" />
+            <span className="text-slate-600">Sold</span>
+            <span className="ml-auto font-semibold text-slate-900">{sold}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="h-2.5 w-2.5 rounded-full bg-slate-200" />
+            <span className="text-slate-600">Target</span>
+            <span className="ml-auto font-semibold text-slate-900">{target || "Not set"}</span>
+          </div>
+          {over && (
+            <div className="flex items-center gap-2 text-emerald-700">
+              <Target className="h-4 w-4" />
+              <span className="font-medium">Target achieved</span>
+            </div>
+          )}
+        </div>
+      </div>
+    </Link>
   );
 }
 

@@ -62,7 +62,7 @@ export default async function DashboardPage({
     select: { id: true, code: true, name: true, designation: true, department: true },
   });
 
-  const [monthAttendance, slips, previousMonthSlips, recentSlips] = await Promise.all([
+  const [monthAttendance, slips, previousMonthSlips, recentSlips, salesCount, monthlyTarget] = await Promise.all([
     prisma.attendance.findMany({
       where: { date: { gte: monthStart, lte: monthEnd } },
       select: { employeeId: true, date: true, status: true },
@@ -80,6 +80,13 @@ export default async function DashboardPage({
       include: { employee: { select: { name: true, code: true } } },
       orderBy: { generatedAt: "desc" },
       take: 8,
+    }),
+    prisma.vehicleSale.count({
+      where: { saleDate: { gte: monthStart, lte: monthEnd } },
+    }),
+    prisma.monthlyTarget.findUnique({
+      where: { month_year: { month, year } },
+      select: { targetVehicles: true },
     }),
   ]);
 
@@ -161,6 +168,10 @@ export default async function DashboardPage({
         slipsTotal,
         pendingPreviousMonthSlips,
         unmarkedMonthTotal,
+      }}
+      sales={{
+        sold: salesCount,
+        target: monthlyTarget?.targetVehicles ?? 0,
       }}
       recentSlips={recentSlips.map((s) => ({
         id: s.id,
